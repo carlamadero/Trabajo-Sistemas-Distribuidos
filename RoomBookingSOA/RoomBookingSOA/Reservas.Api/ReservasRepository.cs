@@ -114,7 +114,7 @@ public class ReservasRepository
     }
 
     // SECCIÓN CRÍTICA PROTEGIDA CON SEMAPHORESLIM
-    public async Task<(bool Exito, string Mensaje, Reserva? Datos)> CrearReservaAsync(Reserva nueva)
+    public async Task<(bool Exito, bool NoEncontrada, string Mensaje, Reserva? Datos)> CrearReservaAsync(Reserva nueva)
     {
         await _semaforo.WaitAsync(); // Entrada a sección crítica
         try
@@ -124,6 +124,16 @@ public class ReservasRepository
 
             await using var conn = new SqliteConnection(_connectionString);
             await conn.OpenAsync();
+
+            // Verificar que la sala existe y obtener su nombre
+            var salaCmd = conn.CreateCommand();
+            salaCmd.CommandText = "SELECT Nombre FROM Salas WHERE Id = @salaId";
+            salaCmd.Parameters.AddWithValue("@salaId", nueva.SalaId);
+            var nombreSala = await salaCmd.ExecuteScalarAsync() as string;
+            if (nombreSala is null)
+            {
+                return (false, true, $"No existe ninguna sala con Id {nueva.SalaId}.", null);
+            }
 
             // Comprobar solapamiento horario: (InicioA < FinB) AND (FinA > InicioB)
             var checkCmd = conn.CreateCommand();
@@ -140,8 +150,11 @@ public class ReservasRepository
             long solapamientos = (long)(await checkCmd.ExecuteScalarAsync() ?? 0);
             if (solapamientos > 0)
             {
-                return (false, "Conflicto de concurrencia: La sala ya está reservada en esa franja horaria.", null);
+                return (false, false, "Conflicto de concurrencia: La sala ya está reservada en esa franja horaria.", null);
             }
+
+            nueva.Usuario = nueva.Usuario.Trim();
+            nueva.Motivo = nueva.Motivo.Trim();
 
             var insertCmd = conn.CreateCommand();
             insertCmd.CommandText = @"
@@ -156,7 +169,8 @@ public class ReservasRepository
             insertCmd.Parameters.AddWithValue("@motivo", nueva.Motivo);
 
             nueva.Id = Convert.ToInt32(await insertCmd.ExecuteScalarAsync());
-            return (true, "Reserva creada correctamente.", nueva);
+            nueva.NombreSala = nombreSala;
+            return (true, false, "Reserva creada correctamente.", nueva);
         }
         finally
         {
@@ -164,7 +178,7 @@ public class ReservasRepository
         }
     }
 
-    public async Task<bool> EliminarReservaAsync(int id)
+    public async Task<(bool Encontrada, bool Autorizada, string? Propietario)> EliminarReservaAsync(int id, string? usuario = null)
     {
         await _semaforo.WaitAsync();
         try
@@ -172,12 +186,26 @@ public class ReservasRepository
             await using var conn = new SqliteConnection(_connectionString);
             await conn.OpenAsync();
 
+            var ownerCmd = conn.CreateCommand();
+            ownerCmd.CommandText = "SELECT Usuario FROM Reservas WHERE Id = @id";
+            ownerCmd.Parameters.AddWithValue("@id", id);
+            var propietario = await ownerCmd.ExecuteScalarAsync() as string;
+
+            if (propietario is null)
+                return (false, true, null);
+
+            if (!string.IsNullOrWhiteSpace(usuario) &&
+                !string.Equals(propietario.Trim(), usuario.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return (true, false, propietario);
+            }
+
             var cmd = conn.CreateCommand();
             cmd.CommandText = "DELETE FROM Reservas WHERE Id = @id";
             cmd.Parameters.AddWithValue("@id", id);
 
             int filas = await cmd.ExecuteNonQueryAsync();
-            return filas > 0;
+            return (filas > 0, true, propietario);
         }
         finally
         {
