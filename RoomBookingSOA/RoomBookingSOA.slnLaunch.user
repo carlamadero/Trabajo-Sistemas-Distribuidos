@@ -1,0 +1,15 @@
+[
+  {
+    "Name": "Nuevo perfil",
+    "Projects": [
+      {
+        "Path": "Reservas.Api\\Reservas.Api.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "Reservas.ClienteWinForms\\Reservas.ClienteWinForms.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]

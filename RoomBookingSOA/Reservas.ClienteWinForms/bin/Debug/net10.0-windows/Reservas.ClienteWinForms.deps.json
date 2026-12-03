@@ -1,0 +1,23 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v10.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v10.0": {
+      "Reservas.ClienteWinForms/1.0.0": {
+        "runtime": {
+          "Reservas.ClienteWinForms.dll": {}
+        }
+      }
+    }
+  },
+  "libraries": {
+    "Reservas.ClienteWinForms/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}
