@@ -1,4 +1,0 @@
-<Solution>
-  <Project Path="Reservas.Api/Reservas.Api.csproj" />
-  <Project Path="Reservas.ClienteWinForms/Reservas.ClienteWinForms.csproj" />
-</Solution>
