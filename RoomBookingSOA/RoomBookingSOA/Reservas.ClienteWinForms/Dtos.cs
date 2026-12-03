@@ -6,7 +6,7 @@ public class SalaDto
     public string Nombre { get; set; } = string.Empty;
     public int Capacidad { get; set; }
     public string Equipamiento { get; set; } = string.Empty;
-    public override string ToString() => $"{Nombre} (Cap: {Capacidad})";
+    public override string ToString() => Nombre;
 }
 
 public class ReservaDto

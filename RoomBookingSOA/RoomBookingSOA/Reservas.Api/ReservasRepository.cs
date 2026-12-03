@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.Sqlite;
+using Microsoft.Data.Sqlite;
 
 namespace Reservas.Api;
 
@@ -41,19 +41,38 @@ public class ReservasRepository
         ";
         cmd.ExecuteNonQuery();
 
-        // Insertar salas iniciales si la tabla está vacía
-        cmd.CommandText = "SELECT COUNT(*) FROM Salas";
-        long count = (long)(cmd.ExecuteScalar() ?? 0);
-        if (count == 0)
+        // Asegurar catálogo ordenado: primero 6 Salas de Reuniones y luego 5 Salas de Juntas (numeradas)
+        (string Nombre, int Capacidad, string Equipamiento)[] salasBase =
         {
-            cmd.CommandText = @"
-                INSERT INTO Salas (Nombre, Capacidad, Equipamiento) VALUES
-                ('Sala Juntas A', 10, 'Proyector 4K, Pizarra'),
-                ('Aula Informática 1', 25, '25 PCs, Pantalla Táctil'),
-                ('Sala Reuniones B', 6, 'Videoconferencia, TV'),
-                ('Laboratorio Redes', 15, 'Racks Cisco, Osciloscopios');
-            ";
+            ("Sala Reuniones 1", 6, "Videoconferencia, TV"),
+            ("Sala Reuniones 2", 6, "TV 55\", Pizarra Cristal"),
+            ("Sala Reuniones 3", 8, "Videoconferencia HD, Pizarra"),
+            ("Sala Reuniones 4", 8, "Proyector, Mesa Modular"),
+            ("Sala Reuniones 5", 10, "Pantalla Dual, Sistema Audio"),
+            ("Sala Reuniones 6", 10, "Videoconferencia 4K, Pizarra"),
+            ("Sala Juntas 1", 10, "Proyector 4K, Pizarra"),
+            ("Sala Juntas 2", 12, "Proyector 4K, Audio Sala"),
+            ("Sala Juntas 3", 14, "Pantalla LED, Videoconferencia"),
+            ("Sala Juntas 4", 16, "Doble Pantalla, Microfonía"),
+            ("Sala Juntas 5", 20, "Sistema Conferencias, Pizarra")
+        };
+
+        cmd.CommandText = "SELECT COUNT(*) FROM Salas WHERE Nombre = 'Sala Reuniones 1'";
+        long tieneNuevoCatalogo = (long)(cmd.ExecuteScalar() ?? 0);
+        if (tieneNuevoCatalogo == 0)
+        {
+            cmd.CommandText = "DELETE FROM Reservas; DELETE FROM Salas; DELETE FROM sqlite_sequence WHERE name IN ('Salas','Reservas');";
             cmd.ExecuteNonQuery();
+
+            foreach (var s in salasBase)
+            {
+                using var insertSala = conn.CreateCommand();
+                insertSala.CommandText = "INSERT INTO Salas (Nombre, Capacidad, Equipamiento) VALUES (@nombre, @capacidad, @equipamiento);";
+                insertSala.Parameters.AddWithValue("@nombre", s.Nombre);
+                insertSala.Parameters.AddWithValue("@capacidad", s.Capacidad);
+                insertSala.Parameters.AddWithValue("@equipamiento", s.Equipamiento);
+                insertSala.ExecuteNonQuery();
+            }
         }
     }
 
@@ -64,7 +83,7 @@ public class ReservasRepository
         await conn.OpenAsync();
 
         var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT Id, Nombre, Capacidad, Equipamiento FROM Salas";
+        cmd.CommandText = "SELECT Id, Nombre, Capacidad, Equipamiento FROM Salas ORDER BY Id ASC";
 
         await using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
@@ -153,8 +172,29 @@ public class ReservasRepository
                 return (false, false, "Conflicto de concurrencia: La sala ya está reservada en esa franja horaria.", null);
             }
 
-            nueva.Usuario = nueva.Usuario.Trim();
-            nueva.Motivo = nueva.Motivo.Trim();
+            nueva.Usuario = (nueva.Usuario ?? string.Empty).Trim();
+            nueva.Motivo = (nueva.Motivo ?? string.Empty).Trim();
+
+            // Comprobar que el mismo DNI/usuario no tenga otra sala reservada en esa fecha y franja horaria
+            if (!string.IsNullOrEmpty(nueva.Usuario))
+            {
+                var userCmd = conn.CreateCommand();
+                userCmd.CommandText = @"
+                    SELECT COUNT(*) FROM Reservas
+                    WHERE UPPER(TRIM(Usuario)) = UPPER(@usuario)
+                      AND Fecha = @fecha
+                      AND (@inicio < HoraFin AND @fin > HoraInicio)";
+                userCmd.Parameters.AddWithValue("@usuario", nueva.Usuario);
+                userCmd.Parameters.AddWithValue("@fecha", nueva.Fecha);
+                userCmd.Parameters.AddWithValue("@inicio", nueva.HoraInicio);
+                userCmd.Parameters.AddWithValue("@fin", nueva.HoraFin);
+
+                long solapamientosUsuario = (long)(await userCmd.ExecuteScalarAsync() ?? 0);
+                if (solapamientosUsuario > 0)
+                {
+                    return (false, false, $"Conflicto de usuario: El DNI '{nueva.Usuario}' ya tiene otra sala reservada en esa franja horaria.", null);
+                }
+            }
 
             var insertCmd = conn.CreateCommand();
             insertCmd.CommandText = @"
